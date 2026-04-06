@@ -1,9 +1,11 @@
 ```hcl
 locals {
-  rg_name         = "rg-${var.short}-${var.loc}-${var.env}-04"
-  vnet_name       = "vnet-${var.short}-${var.loc}-${var.env}-04"
-  dev_subnet_name = "DevSubnet"
-  nsg_name        = "nsg-${var.short}-${var.loc}-${var.env}-04"
+  rg_name               = "rg-${var.short}-${var.loc}-${var.env}-04"
+  security_copilot_name = "seccpcap-${var.short}-${var.loc}-${var.env}-01"
+}
+
+module "shared_vars" {
+  source = "libre-devops/shared-vars/azurerm"
 }
 
 module "rg" {
@@ -14,133 +16,47 @@ module "rg" {
   tags     = local.tags
 }
 
-module "shared_vars" {
-  source = "libre-devops/shared-vars/azurerm"
-}
-
-locals {
-  lookup_cidr = {
-    for landing_zone, envs in module.shared_vars.cidrs : landing_zone => {
-      for env, cidr in envs : env => cidr
-    }
-  }
-}
-
-module "subnet_calculator" {
-  source = "libre-devops/subnet-calculator/null"
-
-  base_cidr = local.lookup_cidr[var.short][var.env][0]
-  subnets = {
-    (local.dev_subnet_name) = {
-      mask_size = 26
-      netnum    = 0
-    }
-  }
-}
-
-module "network" {
-  source = "libre-devops/network/azurerm"
-
-  rg_name  = module.rg.rg_name
-  location = module.rg.rg_location
-  tags     = module.rg.rg_tags
-
-  vnet_name          = local.vnet_name
-  vnet_location      = module.rg.rg_location
-  vnet_address_space = [module.subnet_calculator.base_cidr]
-
-  subnets = {
-    for i, name in module.subnet_calculator.subnet_names :
-    name => {
-      address_prefixes  = toset([module.subnet_calculator.subnet_ranges[i]])
-      service_endpoints = name == local.dev_subnet_name ? ["Microsoft.KeyVault"] : []
-
-      # Only assign delegation to subnet3
-      delegation = []
-    }
-  }
-}
-
-module "client_ip" {
-  source = "libre-devops/ip-address/external"
-}
-
-module "nsg" {
-  source = "libre-devops/nsg/azurerm"
-
-  rg_name  = module.rg.rg_name
-  location = module.rg.rg_location
-  tags     = module.rg.rg_tags
-
-  nsg_name              = local.nsg_name
-  associate_with_subnet = true
-  subnet_ids            = { for k, v in module.network.subnets_ids : k => v if k != "AzureBastionSubnet" }
-  custom_nsg_rules = {
-    "AllowVnetInbound" = {
-      priority                   = 100
-      direction                  = "Inbound"
-      access                     = "Allow"
-      protocol                   = "Tcp"
-      source_port_range          = "*"
-      destination_port_range     = "*"
-      source_address_prefix      = "VirtualNetwork"
-      destination_address_prefix = "VirtualNetwork"
-    }
-    "AllowClientInbound" = {
-      priority                   = 101
-      direction                  = "Inbound"
-      access                     = "Allow"
-      protocol                   = "Tcp"
-      source_port_range          = "*"
-      destination_port_range     = "*"
-      source_address_prefix      = chomp(module.client_ip.public_ip_address)
-      destination_address_prefix = "VirtualNetwork"
-    }
-  }
-}
-
-module "dev" {
+module "security_copilot" {
   source = "../../"
 
-  name = "Libre DevOps"
+  # Naming
+  resource_group_id = module.rg.rg_id
+  capacity_name     = local.security_copilot_name
+
+  # Core config
+  location          = module.rg.rg_location
+  number_of_units   = 1
+  cross_geo_compute = "NotAllowed"
+  geo               = "EU"
+
+  # Overage
+  overage_state  = "Limited"
+  overage_amount = 1
 }
 
-
-
+output "security_copilot_id" {
+  value = module.security_copilot
+}
 ```
 ## Requirements
 
-| Name | Version |
-|------|---------|
-| <a name="requirement_azurerm"></a> [azurerm](#requirement\_azurerm) | ~> 4.28.0 |
+No requirements.
 
 ## Providers
 
-| Name | Version |
-|------|---------|
-| <a name="provider_azurerm"></a> [azurerm](#provider\_azurerm) | 4.28.0 |
+No providers.
 
 ## Modules
 
 | Name | Source | Version |
 |------|--------|---------|
-| <a name="module_client_ip"></a> [client\_ip](#module\_client\_ip) | libre-devops/ip-address/external | n/a |
-| <a name="module_dev"></a> [dev](#module\_dev) | ../../ | n/a |
-| <a name="module_network"></a> [network](#module\_network) | libre-devops/network/azurerm | n/a |
-| <a name="module_nsg"></a> [nsg](#module\_nsg) | libre-devops/nsg/azurerm | n/a |
 | <a name="module_rg"></a> [rg](#module\_rg) | libre-devops/rg/azurerm | n/a |
+| <a name="module_security_copilot"></a> [security\_copilot](#module\_security\_copilot) | ../../ | n/a |
 | <a name="module_shared_vars"></a> [shared\_vars](#module\_shared\_vars) | libre-devops/shared-vars/azurerm | n/a |
-| <a name="module_subnet_calculator"></a> [subnet\_calculator](#module\_subnet\_calculator) | libre-devops/subnet-calculator/null | n/a |
 
 ## Resources
 
-| Name | Type |
-|------|------|
-| [azurerm_client_config.current_creds](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/client_config) | data source |
-| [azurerm_key_vault.mgmt_kv](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/key_vault) | data source |
-| [azurerm_resource_group.mgmt_rg](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/resource_group) | data source |
-| [azurerm_ssh_public_key.mgmt_ssh_key](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/ssh_public_key) | data source |
-| [azurerm_user_assigned_identity.mgmt_user_assigned_id](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/data-sources/user_assigned_identity) | data source |
+No resources.
 
 ## Inputs
 
@@ -155,4 +71,6 @@ module "dev" {
 
 ## Outputs
 
-No outputs.
+| Name | Description |
+|------|-------------|
+| <a name="output_security_copilot_id"></a> [security\_copilot\_id](#output\_security\_copilot\_id) | n/a |
