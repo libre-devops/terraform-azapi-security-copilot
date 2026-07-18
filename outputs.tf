@@ -1,34 +1,21 @@
-output "capacity_geo" {
-  description = "Configured geographic boundary for the capacity."
-  value       = azapi_resource.security_copilot_capacity.output.properties.geo
+output "capacities" {
+  description = "Map of capacity name to { id, name, location, units, geo, cross_geo_compute, overage_state, overage_amount, and the raw exported properties }."
+  value = {
+    for k, r in azapi_resource.this : k => {
+      id                = r.id
+      name              = r.name
+      location          = r.location
+      units             = try(r.output.properties.numberOfUnits, null)
+      geo               = try(r.output.properties.geo, null)
+      cross_geo_compute = try(r.output.properties.crossGeoCompute, null)
+      overage_state     = try(r.output.properties.overageState, null)
+      overage_amount    = try(r.output.properties.overageAmount, null)
+      properties        = try(r.output.properties, null)
+    }
+  }
 }
 
-output "capacity_properties" {
-  description = "Raw properties returned from the Security Copilot capacity resource."
-  value       = azapi_resource.security_copilot_capacity.output.properties
-}
-
-output "capacity_type" {
-  description = "Azure resource type of the deployed capacity."
-  value       = azapi_resource.security_copilot_capacity.type
-}
-
-output "capacity_units" {
-  description = "Number of provisioned Security Compute Units (SCUs)."
-  value       = azapi_resource.security_copilot_capacity.output.properties.numberOfUnits
-}
-
-output "id" {
-  description = "Full Azure resource ID of the Security Copilot capacity."
-  value       = azapi_resource.security_copilot_capacity.id
-}
-
-output "location" {
-  description = "Azure region where the capacity is deployed."
-  value       = azapi_resource.security_copilot_capacity.location
-}
-
-output "name" {
-  description = "Name of the deployed Security Copilot capacity."
-  value       = azapi_resource.security_copilot_capacity.name
+output "capacity_ids" {
+  description = "Map of capacity name to its resource id."
+  value       = { for k, r in azapi_resource.this : k => r.id }
 }
